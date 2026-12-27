@@ -8,13 +8,26 @@ interface Message {
   role: 'user' | 'assistant';
   content: string;
 }
-
 type AvatarState = 'idle' | 'listening' | 'thinking' | 'speaking';
 
 // ---------------------------------------------------------------------------
-// Constants
+// Models
 // ---------------------------------------------------------------------------
-const GROQ_MODEL = 'llama-3.3-70b-versatile';
+const MODELS: readonly string[] = [
+  'llama-3.3-70b-versatile',
+  'llama-3.1-8b-instant',
+  'mixtral-8x7b-32768',
+  'gemma-7b-it',
+];
+type ModelId = (typeof MODELS)[number];
+
+const [selectedModel, setSelectedModel] = useState<ModelId>('llama-3.3-70b-versatile');
+useEffect(() => {
+  // persist model choice across sessions
+  const saved = localStorage.getItem('iris_selected_model');
+  if (saved) setSelectedModel(saved as ModelId);
+}, []);
+
 const SYSTEM_PROMPT = `You are IRIS, a highly capable AI assistant. You are truthful, never fabricate data, and if you don't know something you say so. You can use tools to retrieve real information from the internet (OSINT). Keep answers concise and useful.`;
 
 // ---------------------------------------------------------------------------
@@ -132,7 +145,7 @@ export default function IrisApp() {
           Authorization: `Bearer ${apiKey}`,
         },
         body: JSON.stringify({
-          model: GROQ_MODEL,
+          model: selectedModel,
           messages: [
             { role: 'system', content: SYSTEM_PROMPT },
             ...updated.map((m) => ({ role: m.role, content: m.content })),
@@ -212,6 +225,8 @@ export default function IrisApp() {
             startListening={startListening}
             avatarState={avatarState}
             bottomRef={bottomRef}
+            selectedModel={selectedModel}
+            setSelectedModel={setSelectedModel}
           />
         ) : (
           <ToolsView apiKey={apiKey} />
@@ -231,7 +246,26 @@ export default function IrisApp() {
               placeholder="gsk_..."
               className="w-full bg-black/40 border border-white/20 rounded-lg px-3 py-2 text-white outline-none focus:border-cyan-400 mb-4"
             />
-            <p className="text-xs text-white/40 mb-4">Stored locally in your browser. Never sent anywhere except Groq.</p>
+            <p className="text-xs text-white/40 mb-4">
+              Stored locally in your browser. Never sent anywhere except Groq.
+            </p>
+            {/* Model selector */}
+            <label className="block text-sm text-white/70 mb-1">Model</label>
+            <select
+              value={selectedModel}
+              onChange={(e) => {
+                const newModel: ModelId = e.target.value as ModelId;
+                setSelectedModel(newModel);
+                localStorage.setItem('iris_selected_model', newModel);
+              }}
+              className="w-full bg-black/40 border border-white/20 rounded-lg px-3 py-2 text-white outline-none focus:border-cyan-400 mb-4"
+            >
+              {MODELS.map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </select>
             <div className="flex justify-end gap-2">
               <button
                 onClick={() => setShowSettings(false)}
@@ -269,6 +303,8 @@ function ChatView({
   startListening,
   avatarState,
   bottomRef,
+  selectedModel,
+  setSelectedModel,
 }: any) {
   return (
     <div className="flex-1 flex flex-col overflow-hidden">
@@ -276,16 +312,13 @@ function ChatView({
         {messages.map((m: Message, i: number) => (
           <div key={i} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
             <div
-              className={`max-w-[80%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed ${
-                m.role === 'user'
-                  ? 'bg-cyan-600/80 text-white rounded-br-md'
-                  : 'bg-white/10 text-white/90 rounded-bl-md border border-white/10'
-              }`}
+              className={`max-w-[80%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed ${m.role === 'user' ? 'bg-cyan-600/80 text-white rounded-br-md' : 'bg-white/10 text-white/90 rounded-bl-md border border-white/10'}`}
             >
               {m.content}
             </div>
           </div>
         ))}
+
         {loading && (
           <div className="flex justify-start">
             <div className="bg-white/10 border border-white/10 rounded-2xl rounded-bl-md px-4 py-2.5 text-sm text-white/60 animate-pulse">
@@ -293,6 +326,7 @@ function ChatView({
             </div>
           </div>
         )}
+
         <div ref={bottomRef} />
       </div>
 
@@ -301,9 +335,7 @@ function ChatView({
         <div className="max-w-3xl mx-auto flex items-center gap-2">
           <button
             onClick={startListening}
-            className={`w-11 h-11 rounded-full flex items-center justify-center transition ${
-              listening ? 'bg-red-500 animate-pulse' : 'bg-white/10 hover:bg-white/20'
-            }`}
+            className={`w-11 h-11 rounded-full flex items-center justify-center transition ${listening ? 'bg-red-500 animate-pulse' : 'bg-white/10 hover:bg-white/20'}`}
             title="Speak"
           >
             <span className="text-lg">🎤</span>
@@ -381,22 +413,17 @@ function ToolsView({ apiKey }: { apiKey: string }) {
           <p className="text-sm text-white/50 mb-4">Real queries against free public APIs.</p>
 
           <div className="flex flex-wrap gap-2 mb-4">
-            {([
-              ['crt', 'Certificate Transparency'],
-              ['wayback', 'Wayback Machine'],
-              ['ip', 'IP Geolocation'],
-              ['dns', 'DNS Lookup'],
-            ] as const).map(([id, label]) => (
-              <button
-                key={id}
-                onClick={() => setTool(id as any)}
-                className={`px-3 py-1.5 rounded-lg text-sm transition ${
-                  tool === id ? 'bg-cyan-600/80' : 'bg-white/10 hover:bg-white/20'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
+            {[['crt', 'Certificate Transparency'], ['wayback', 'Wayback Machine'], ['ip', 'IP Geolocation'], ['dns', 'DNS Lookup']] as const}.map(
+              ([id, label]) => (
+                <button
+                  key={id}
+                  onClick={() => setTool(id as any)}
+                  className={`px-3 py-1.5 rounded-lg text-sm transition ${tool === id ? 'bg-cyan-600/80' : 'bg-white/10 hover:bg-white/20'}`}
+                >
+                  {label}
+                </button>
+              )
+            )
           </div>
 
           <div className="flex gap-2">
@@ -435,14 +462,10 @@ function AvatarMini({ state }: { state: AvatarState }) {
     <div className="relative w-10 h-10 rounded-full bg-gradient-to-br from-cyan-500/30 to-blue-500/30 border border-white/20 flex items-center justify-center overflow-hidden">
       <div className="flex gap-1.5">
         <span
-          className={`w-1.5 h-1.5 rounded-full bg-white transition ${
-            state === 'listening' ? 'animate-pulse' : ''
-          }`}
+          className={`w-1.5 h-1.5 rounded-full bg-white transition ${state === 'listening' ? 'animate-pulse' : ''}`}
         />
         <span
-          className={`w-1.5 h-1.5 rounded-full bg-white transition ${
-            state === 'listening' ? 'animate-pulse' : ''
-          }`}
+          className={`w-1.5 h-1.5 rounded-full bg-white transition ${state === 'listening' ? 'animate-pulse' : ''}`}
         />
       </div>
     </div>
@@ -456,21 +479,15 @@ function AvatarFull({ state }: { state: AvatarState }) {
         {/* Eyes */}
         <div className="flex gap-4 -mt-3">
           <span
-            className={`w-2.5 h-2.5 rounded-full bg-white ${
-              state === 'listening' ? 'animate-pulse' : ''
-            }`}
+            className={`w-2.5 h-2.5 rounded-full bg-white ${state === 'listening' ? 'animate-pulse' : ''}`}
           />
           <span
-            className={`w-2.5 h-2.5 rounded-full bg-white ${
-              state === 'listening' ? 'animate-pulse' : ''
-            }`}
+            className={`w-2.5 h-2.5 rounded-full bg-white ${state === 'listening' ? 'animate-pulse' : ''}`}
           />
         </div>
         {/* Mouth */}
         <div
-          className={`absolute bottom-6 w-8 h-1.5 rounded-full bg-white/70 transition-all ${
-            state === 'speaking' ? 'h-3 w-6 animate-pulse' : ''
-          }`}
+          className="absolute bottom-6 w-8 h-1.5 rounded-full bg-white/70 transition-all ${state === 'speaking' ? 'h-3 w-6 animate-pulse' : ''}"
         />
       </div>
     </div>
